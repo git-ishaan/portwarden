@@ -1,0 +1,26 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ZIP
+        run: |
+          zip -r "portwarden-${GITHUB_REF_NAME}.zip" plugin scripts README.md LICENSE
+          sha256sum "portwarden-${GITHUB_REF_NAME}.zip" > "portwarden-${GITHUB_REF_NAME}.zip.sha256"
+      - name: Release notes from CHANGELOG
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## \[/{p = index($0, "[" v "]") > 0; next} p && !/^\[/' CHANGELOG.md > notes.md
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" portwarden-*.zip portwarden-*.sha256 --title "$GITHUB_REF_NAME" --notes-file notes.md

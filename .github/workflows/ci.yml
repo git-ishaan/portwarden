@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile plugin/portwarden.10s.py
+      - run: shellcheck scripts/*.sh
+
+  smoke:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run plugin once
+        run: |
+          out="$(python3 plugin/portwarden.10s.py)"
+          printf '%s\n' "$out"
+          head -n 1 <<<"$out" | grep -q '^⚡'
+          ! grep -q '⚠️' <<<"$out"
