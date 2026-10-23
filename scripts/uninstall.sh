@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# PortWarden uninstaller: removes the plugin, asks before removing its cache. Leaves SwiftBar alone.
+set -euo pipefail
+
+PLUGIN="portwarden.10s.py"
+CACHE="$HOME/.cache/portwarden"
+
+say() { printf '==> %s\n' "$*"; }
+
+main() {
+  [[ "$(id -u)" -ne 0 ]] || { echo "Error: do not run this with sudo." >&2; exit 1; }
+
+  local dir found=0
+  dir="$(defaults read com.ameba.SwiftBar PluginDirectory 2>/dev/null || true)"
+  for d in "$dir" "$HOME/swiftbar-plugins"; do
+    [[ -n "$d" ]] || continue
+    for f in "$d/$PLUGIN" "$d/$PLUGIN.bak"; do
+      if [[ -f "$f" ]]; then
+        rm -f "$f"
+        say "Removed $f"
+        found=1
+      fi
+    done
+  done
+  [[ "$found" -eq 1 ]] || say "Plugin file not found, nothing to remove"
+
+  if [[ -d "$CACHE" ]]; then
+    local ans=""
+    # Read from the terminal so this also works under `curl | bash`
+    { read -r -p "Remove $CACHE (history and alert settings)? [y/N] " ans </dev/tty; } 2>/dev/null || true
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      rm -rf "$CACHE"
+      say "Removed $CACHE"
+    else
+      say "Kept $CACHE"
+    fi
+  fi
+
+  say "Done. SwiftBar was left installed. To remove it: brew uninstall --cask swiftbar, or drag SwiftBar.app to the Trash."
+}
+
+main "$@"
