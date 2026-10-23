@@ -24,7 +24,7 @@ EOF
 find_plugin() {
   # Next to the script: repo checkout, release ZIP or Homebrew pkgshare
   local here
-  here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+  here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || here=""
   for f in "$here/../plugin/$PLUGIN" "$here/$PLUGIN" "$here/../$PLUGIN"; do
     if [[ -n "$here" && -f "$f" ]]; then
       SRC="$f"
