@@ -158,6 +158,7 @@ main() {
 Next steps
   Refresh rate:  rename the file, e.g. $NAME.10s.py -> $NAME.30s.py
   Alerts:        turn on/off from the bottom of the menu
+  Settings:      click "Settings…" in the menu (~/.config/portwarden/config.json)
   Plugin file:   $DIR/$PLUGIN
   Uninstall:     curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/uninstall.sh | bash
 EOF
