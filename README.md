@@ -1,10 +1,57 @@
 # PortWarden
 
-A macOS menu bar watcher for processes, ports and system load: see what's running, why your Mac is slow, and stop the right thing safely.
+[![CI](https://github.com/git-ishaan/portwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/git-ishaan/portwarden/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/git-ishaan/portwarden)](https://github.com/git-ishaan/portwarden/releases/latest)
+![macOS](https://img.shields.io/badge/macOS-menu%20bar-black?logo=apple)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<!-- Screenshot coming soon: ![PortWarden menu](docs/screenshot.png) -->
+**See what's running on your Mac, why it's slow, and safely stop the dev servers you (and your AI agents) left behind.** A menu bar watcher for ports, processes and system load: one Python file on [SwiftBar](https://github.com/swiftbar/SwiftBar), no dependencies, no network, no sudo.
 
-## About this project
+```text
+⚡ 17% · 10
+
+SYSTEM
+CPU  ██░░░░░░░░░░  17%  14 cores · load 2.9
+MEM  ██████░░░░░░  51%  of 24G · pressure normal
+SWAP ███████████░ 7.5G  used on disk
+DISK ███████░░░░░  57%  199G free
+BATT ███████░░░░░  62%  on battery · 20:00 left
+HEAT ok
+
+WHAT'S SLOWING YOU DOWN
+🟠 7.5G swap left over from earlier, memory is fine now. Restarting heavy apps clears it
+
+SUGGESTED TO KILL · frees ≈ 126M RAM · 1.0 cores
+🔴 storefront · node build.js     101% CPU
+⚪ old-landing · node server.js   folder in Trash
+⚪ docs · node server.js          left by Codex
+
+PORTS (10)
+🟢 storefront · node server.js    :3001             0%     43M  🤖 Claude Code
+     📦 Project: storefront (~/code/storefront)
+     🤖 Started by Claude Code
+     🌐 Open localhost:3001
+     📂 Open folder in Finder
+     🧑‍💻 Open in editor
+     ❌ Kill…
+     💀 Force kill…
+🟢 docs · node server.js          :4321             0%     42M  🤖 Codex (ended)
+🟢 old-landing · node server.js   :5173             0%     43M
+🟢 billing-api · node index.js    :8000             0%     42M
+🧹 Stop all dev servers (6)…
+```
+
+<sub>Real output from a demo: a stand-in Claude Code agent started `storefront`, a Codex session started `docs` and then ended (with `leftover_minutes` set to 0 so it shows at once), and `old-landing`'s folder is in the Trash. Trimmed: the author's own Claude sessions, two other servers, the trend and the battery and memory sections are left out, and one row's submenu is shown inline.</sub>
+
+<!-- Screenshot: add docs/screenshot.png and put ![PortWarden menu](docs/screenshot.png) here -->
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/git-ishaan/portwarden/main/scripts/install.sh | bash
+```
+
+macOS only. Needs `python3` (Xcode Command Line Tools), installs SwiftBar if you don't have it, makes it start at login, never uses `sudo`. Click **Open** once when macOS asks about SwiftBar, and `⚡` appears in your menu bar. [Other ways to install](#install), [uninstall](#uninstall).
+
+## Why
 
 > **This is a hobby project.** I built it in about two hours to fix my own problem, so please treat it that way: it works on my machine, it has not been through a formal test cycle, and there is no warranty.
 >
@@ -14,17 +61,16 @@ A macOS menu bar watcher for processes, ports and system load: see what's runnin
 
 ## What it shows
 
-- **Menu bar title** `⚡ 10% · 13`: CPU and listening-port count. Turns orange or red only when something is wrong.
-- **System gauges**: CPU (cores, load), memory (pressure), swap, disk, battery, heat throttling, plus CPU/memory sparklines.
-- **What's slowing you down**: a plain-language diagnosis ranked by severity, naming the culprit. Knows common macOS system tasks (Spotlight, Time Machine, ...).
-- **Suggested to kill**: your own processes using 50%+ CPU, 1.5 GB+ RAM, idle dev servers (on a port, idle, up 6h+, 300 MB+), servers left over from an AI agent session that has ended, or servers whose folder you moved to the Trash, with how much RAM/CPU you'd free. All limits can be changed in Settings.
-- **Housekeeping**: duplicate dev servers and possible orphans (parent is `launchd`).
-- **Ports**: one row per process with its project name (from `package.json`, or the folder with `pyproject.toml`, `Cargo.toml`, `go.mod`, `.git`...), ports, CPU and memory. Submenu: open `localhost:PORT`, open the folder in Finder or your editor, command line, parent, uptime, Kill / Force kill.
-- **AI agents**: servers started by Claude Code, Codex, Gemini CLI, Aider, opencode, Cursor Agent, Amp, Copilot CLI, Qwen Code or Goose are tagged `🤖 Claude Code`. The tag stays after the agent exits, marked `(ended)`, so you can spot what a finished session left running. Add your own agents in Settings.
-- **Stop all dev servers**: one button, one confirmation listing exactly what stops. Skips browsers, GUI apps, databases and the AI agents themselves (they open ports too).
-- **Docker**: running containers with CPU and memory; Stop and Restart. Only shown when Docker is running.
-- **Battery drain suspects** (when unplugged) and **memory by app**, with graceful Quit.
-- **Alerts**: macOS notifications for sustained high CPU, low battery, full disk, critical memory pressure and heat throttling, with cooldowns. Toggle in the menu.
+- **Menu bar title** `⚡ 17% · 10`: CPU and listening ports. Turns orange or red only when something is wrong.
+- **System**: CPU, memory pressure, swap, disk, battery and heat, with CPU and memory trend sparklines.
+- **What's slowing you down**: a plain-language diagnosis that names the culprit, and knows macOS's own busy tasks (Spotlight, Time Machine, Photos...).
+- **Suggested to kill**: processes using 50%+ CPU or 1.5 GB+ RAM, idle servers up for 6h+, servers whose AI agent session ended, and servers whose folder you moved to the Trash, with how much RAM and CPU you'd get back. Every limit is a setting.
+- **Ports**: one row per process with its **project name** (from `package.json`, or the folder with `pyproject.toml`, `Cargo.toml`, `go.mod`, `.git`...), ports, CPU and memory. The submenu opens `localhost`, the folder in Finder or your editor, and shows the command line, parent and uptime.
+- **AI agents**: servers started by Claude Code, Codex, Gemini CLI, Aider, opencode, Cursor Agent, Amp, Copilot CLI, Qwen Code or Goose get a `🤖` tag. It stays after the agent exits, marked `(ended)`, so you can see what a finished session left running. Add your own agents in Settings.
+- **Stop all dev servers**: one click and one confirmation listing exactly what stops. Never touches browsers, GUI apps, databases, or the AI agents themselves (they open ports too).
+- **Housekeeping**: duplicate dev servers and orphans whose terminal was closed.
+- **Docker** containers (stop, restart), **battery drain suspects** when unplugged, **memory by app** with graceful Quit, and **alerts** for sustained high CPU, low battery, full disk, memory pressure and heat.
+- **Light**: about 0.2 s of CPU per refresh, shown at the bottom of the menu.
 
 ## Install
 
