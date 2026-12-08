@@ -188,14 +188,34 @@ def installer_tests(home):
                                   env=env, capture_output=True, text=True)
     dest = os.path.join(home, "swiftbar-plugins", "portwarden.10s.py")
 
+    agent = os.path.join(home, "Library", "LaunchAgents", "io.github.git-ishaan.portwarden.swiftbar.plist")
+    r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install.sh"), "--no-launch", "--no-login"],
+                       env=env, capture_output=True, text=True)
+    check(r.returncode == 0 and not os.path.exists(agent), "--no-login skips the login item", r.stdout + r.stderr)
     r = inst()
     check(r.returncode == 0 and os.access(dest, os.X_OK), "installer puts an executable plugin in place",
           r.stdout + r.stderr)
+    check("==> PortWarden works: ⚡" in r.stdout, "installer runs the plugin once and shows it works", r.stdout)
+    lint = subprocess.run(["plutil", "-lint", agent], capture_output=True, text=True)
+    check(lint.returncode == 0 and "<string>SwiftBar</string>" in open(agent).read(),
+          "installer adds a valid start-at-login agent", lint.stdout + lint.stderr)
     check(open(prefs).read() == os.path.join(home, "swiftbar-plugins"), "installer sets the plugin folder")
     r = inst()
     check(r.returncode == 0 and os.path.exists(dest + ".bak") and not os.access(dest + ".bak", os.X_OK),
           "re-running keeps a non-executable .bak", r.stdout + r.stderr)
     check(open(dest).read() == open(PLUGIN).read(), "installed plugin matches the repo")
+
+    # `curl | bash`: no script file, so a plugin file in the current folder must be ignored
+    decoy = os.path.join(home, "decoy")
+    os.makedirs(decoy)
+    with open(os.path.join(decoy, "portwarden.10s.py"), "w") as f:
+        f.write("#!/bin/sh\necho decoy\n")
+    with open(os.path.join(ROOT, "scripts", "install.sh")) as f:
+        r = subprocess.run(["bash", "-s", "--", "--no-launch", "--no-login"], stdin=f, cwd=decoy,
+                           env=env, capture_output=True, text=True)
+    check("Downloading plugin" in r.stdout and "decoy" not in open(dest).read(),
+          "curl | bash downloads the plugin instead of using one in the current folder", r.stdout + r.stderr)
+    shutil.copy(PLUGIN, dest)
 
     other = os.path.join(home, "my-plugins")
     with open(prefs, "w") as f:
@@ -209,6 +229,7 @@ def installer_tests(home):
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     gone = not any(os.path.exists(p) for p in (dest, dest + ".bak", os.path.join(other, "portwarden.10s.py")))
     check(r.returncode == 0 and gone, "uninstaller removes the plugin and .bak", r.stdout + r.stderr)
+    check(not os.path.exists(agent), "uninstaller removes the start-at-login agent")
     check(os.path.isdir(os.path.join(home, ".config", "portwarden")), "uninstaller keeps settings without a yes")
 
 

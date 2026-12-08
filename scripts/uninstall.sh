@@ -5,6 +5,7 @@ set -euo pipefail
 PLUGIN="portwarden.10s.py"
 CACHE="$HOME/.cache/portwarden"      # history and alert on/off
 CONFIG="$HOME/.config/portwarden"    # your settings
+AGENT="$HOME/Library/LaunchAgents/io.github.git-ishaan.portwarden.swiftbar.plist"  # starts SwiftBar at login
 
 say() { printf '==> %s\n' "$*"; }
 
@@ -24,6 +25,12 @@ main() {
     done
   done
   [[ "$found" -eq 1 ]] || say "Plugin file not found, nothing to remove"
+
+  if [[ -f "$AGENT" ]]; then
+    launchctl bootout "gui/$(id -u)" "$AGENT" 2>/dev/null || true
+    rm -f "$AGENT"
+    say "SwiftBar will no longer start at login (removed $AGENT)"
+  fi
 
   local d ans
   for d in "$CACHE" "$CONFIG"; do
