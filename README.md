@@ -53,7 +53,7 @@ macOS only. Needs `python3` (Xcode Command Line Tools), installs SwiftBar if you
 
 ## Why
 
-> **This is a hobby project.** I built it in about two hours to fix my own problem, so please treat it that way: it works on my machine, it has not been through a formal test cycle, and there is no warranty.
+> **This is a hobby project.** I built it in an afternoon to fix my own problem, so please treat it that way: it works on my machine, it has not been through a formal test cycle, and there is no warranty.
 >
 > I'm a power user. I run multiple AI agents, a pile of terminals, and lots of local dev servers at the same time. Projects keep running in the background long after I'm done with them, quietly eating CPU, RAM and ports until my Mac slows to a crawl. Figuring out *what* to stop, without killing something important, was slow guesswork.
 >
