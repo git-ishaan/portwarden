@@ -4,11 +4,22 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-10-24
+## [0.1.0] - unreleased
 
 ### Added
 - Initial public release: SwiftBar plugin with system gauges, trend sparklines, slowdown diagnosis, kill suggestions, housekeeping, ports, Docker, battery drain suspects, memory by app and alerts.
-- `scripts/install.sh` and `scripts/uninstall.sh`.
+- Project names on port rows, from `package.json` or the nearest project folder.
+- AI agent tags: servers started by Claude Code, Codex, Gemini CLI and others are tagged, and servers left over after the agent exits are suggested.
+- Settings file `~/.config/portwarden/config.json` (⚙️ Settings… in the menu) for limits, editors, extra protected names and extra agents.
+- The menu shows PortWarden's own CPU cost per refresh.
+- `scripts/install.sh`, `scripts/uninstall.sh` and an end-to-end test (`tests/e2e.py`).
+
+### Changed
+- CPU is measured from `ps` CPU time between refreshes instead of `top -l 2`: about 0.2 s of CPU per refresh instead of about 1.3 s, and the menu no longer waits 2 seconds.
+
+### Fixed
+- Python servers (`python3 -m http.server`...) now appear under Ports.
+- "Stop all dev servers" and the duplicates check no longer include AI agents such as Claude Code, which open ports of their own.
 
 [Unreleased]: https://github.com/git-ishaan/portwarden/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/git-ishaan/portwarden/releases/tag/v0.1.0
