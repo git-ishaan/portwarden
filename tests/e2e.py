@@ -76,10 +76,16 @@ def plugin_tests(home):
     with open(os.path.join(web, "package.json"), "w") as f:
         json.dump({"name": "demo-web"}, f)
     open(os.path.join(api, "pyproject.toml"), "w").close()
+    trashed = os.path.join(home, ".Trash", "old-app")
+    os.makedirs(trashed)
+    # a trend sample from 45 days ago must not stretch the trend span
+    os.makedirs(os.path.join(home, ".cache", "portwarden"))
+    with open(os.path.join(home, ".cache", "portwarden", "state.json"), "w") as f:
+        json.dump({"hist": [[time.time() - 45 * 86400, 5, 5]]}, f)
     bindir = os.path.join(home, "bin")
     os.makedirs(bindir)
 
-    p_web, p_api, p_nc, p_agent = free_port(), free_port(), free_port(), free_port()
+    p_web, p_api, p_nc, p_agent, p_trash = (free_port() for _ in range(5))
     agent = os.path.join(bindir, "claude")
     with open(agent, "w") as f:
         f.write(f"#!{PY}\nimport socket, subprocess, time\n"
@@ -90,11 +96,13 @@ def plugin_tests(home):
     os.chmod(agent, 0o755)
     agent_pid = detached([agent], home)
     detached([PY, "-m", "http.server", str(p_api), "--bind", "127.0.0.1"], api)
+    detached([PY, "-m", "http.server", str(p_trash), "--bind", "127.0.0.1"], trashed)
     detached([PY, "-c", "while True: pass"], home)
     nc = os.path.join(bindir, "pwtest-listen")
     os.symlink("/usr/bin/nc", nc)  # ps reports the link name
     detached([nc, "-l", "127.0.0.1", str(p_nc)], home)
-    check(wait_listen(p_web) and wait_listen(p_api) and wait_listen(p_agent), "test servers are listening")
+    check(wait_listen(p_web) and wait_listen(p_api) and wait_listen(p_agent) and wait_listen(p_trash),
+          "test servers are listening")
     have_nc = wait_listen(p_nc, 3)
     if have_nc:  # nc exits after a connection: start a fresh one
         detached([nc, "-l", "127.0.0.1", str(p_nc)], home)
@@ -123,6 +131,10 @@ def plugin_tests(home):
     check("📦 Project: demo-web (~/code/web)" in out1, "submenu shows the project root")
     c = cpu_of(out1, "python while True")
     check(c is not None and 50 <= c <= 130, "busy loop suggested at about 100% CPU (self-sample)", c)
+    check(any("folder in Trash" in l for l in rows(out1, "old-app ·")),
+          "server running from a folder in the Trash is suggested")
+    trend = [l for l in out1.splitlines() if l.startswith("TREND")]
+    check(bool(trend) and trend[0].startswith("TREND · last 0m"), "old trend samples are dropped", trend)
     if have_nc:
         check(bool(rows(out1, f":{p_nc} ")), "renamed listener shows before it is protected")
 
@@ -181,7 +193,8 @@ def installer_tests(home):
           r.stdout + r.stderr)
     check(open(prefs).read() == os.path.join(home, "swiftbar-plugins"), "installer sets the plugin folder")
     r = inst()
-    check(r.returncode == 0 and os.path.exists(dest + ".bak"), "re-running keeps a .bak", r.stdout + r.stderr)
+    check(r.returncode == 0 and os.path.exists(dest + ".bak") and not os.access(dest + ".bak", os.X_OK),
+          "re-running keeps a non-executable .bak", r.stdout + r.stderr)
     check(open(dest).read() == open(PLUGIN).read(), "installed plugin matches the repo")
 
     other = os.path.join(home, "my-plugins")

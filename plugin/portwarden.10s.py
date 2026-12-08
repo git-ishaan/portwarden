@@ -596,7 +596,7 @@ def main():
     hist = state.get("hist", [])
     if not hist or now - hist[-1][0] >= 5:
         hist.append([now, round(cpu_total, 1), round(mem_used or 0, 1)])
-    hist = hist[-30:]
+    hist = [h for h in hist if now - h[0] <= 3600][-30:]  # drop samples from before a long gap
     state["hist"] = hist
 
     # ---- diagnosis
@@ -738,12 +738,18 @@ def main():
             del seen[str(pid)]  # PID was reused by another process
     state["agents"] = {k: v for k, v in seen.items() if k.isdigit() and int(k) in procs}
 
-    # servers left behind by an agent session that has ended
+    # servers left behind: running from a folder in the Trash, or by an agent session that ended
     in_sugg = {s[1] for s in sugg}
+    trash = os.path.join(HOME, ".Trash") + "/"
     for pid in port_pids:
         ag = agent.get(pid)
         secs = etime_secs(procs[pid]["et"])
-        if (ag and ag[1] and pid not in in_sugg and cpu.get(pid, 0) < 1
+        if pid in in_sugg:
+            continue
+        if cwd.get(pid, "").startswith(trash):
+            sugg.append((400 + procs[pid]["rss"] / 1048576, pid, "folder in Trash",
+                         "Its folder was moved to the Trash, so it is probably left over."))
+        elif (ag and ag[1] and cpu.get(pid, 0) < 1
                 and secs >= CFG["leftover_minutes"] * 60):
             pt = ",".join(sorted(ports[pid], key=pnum))
             sugg.append((300 + procs[pid]["rss"] / 1048576, pid, f"left by {ag[0]}",
