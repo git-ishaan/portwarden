@@ -9,7 +9,7 @@
 # <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>
 # <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
 # <swiftbar.hideDisableWorkflow>true</swiftbar.hideDisableWorkflow>
-import subprocess, os, sys, re, signal, shutil, json, time
+import subprocess, os, sys, re, signal, shutil, json, time, resource
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
@@ -24,6 +24,7 @@ HOME = os.path.expanduser("~")
 ME = os.getuid()
 SELF = os.path.abspath(__file__)
 STATE = os.path.join(HOME, ".cache", "portwarden", "state.json")
+CONFIG = os.path.join(HOME, ".config", "portwarden", "config.json")
 DOCKER = shutil.which("docker")
 
 PROTECTED = {
@@ -38,7 +39,8 @@ PROTECTED = {
     "systemstats", "thermalmonitord", "runningboardd", "amfid", "tccd",
 }
 PROTECTED_APPS = {"Finder", "SwiftBar", "Dock", "System Settings", "loginwindow"}
-IGNORE = {"top", "ps", "lsof", "python3", "Python", "osascript", "docker",
+# short-lived tools this plugin runs (the plugin itself is excluded by its parent chain)
+IGNORE = {"top", "ps", "lsof", "osascript", "docker",
           "memory_pressure", "pmset", "sysctl", "vm_stat"}
 # data stores / services that "Stop all dev servers" should never touch
 DB_KEEP = {"mongod", "postgres", "redis-server", "mysqld", "mariadbd",
@@ -55,6 +57,76 @@ HINTS = {
     "WindowServer": "heavy graphics: many windows, animations or an external display",
     "kernel_task": "macOS cooling the CPU (heat) or a driver issue",
 }
+# AI coding agents, by command name; a process started under one of these gets tagged
+AGENTS = {
+    "claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI",
+    "aider": "Aider", "opencode": "opencode", "cursor-agent": "Cursor Agent",
+    "amp": "Amp", "copilot": "Copilot CLI", "qwen": "Qwen Code", "goose": "Goose",
+}
+INTERPRETERS = ("node", "bun", "deno", "python", "ruby")
+# files that mark the root of a project, for naming dev servers
+MARKERS = ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Gemfile",
+           "pom.xml", "build.gradle", "deno.json", "composer.json", ".git")
+
+# Settings file: every key is optional, defaults below. Lists of protected names
+# can only add to the built-in ones, never remove them.
+DEFAULTS = {
+    "editors": EDITORS,
+    "extra_protected": [],
+    "extra_protected_apps": [],
+    "keep_running": [],
+    "agents": {},
+    "suggest_cpu_percent": 50,
+    "suggest_ram_gb": 1.5,
+    "idle_server_hours": 6,
+    "idle_server_mb": 300,
+    "leftover_minutes": 30,
+    "alert_cpu_percent": 85,
+    "alert_cpu_minutes": 2,
+    "alert_battery_percent": 15,
+    "alert_disk_percent": 92,
+}
+
+
+def load_config():
+    """Returns (settings, problems). A bad file or value never breaks the menu."""
+    cfg = dict(DEFAULTS)
+    try:
+        with open(CONFIG) as f:
+            user = json.load(f)
+    except FileNotFoundError:
+        return cfg, []
+    except Exception as e:
+        return cfg, [f"could not read it ({type(e).__name__}), using defaults"]
+    if not isinstance(user, dict):
+        return cfg, ["it must be a JSON object, using defaults"]
+    problems = []
+    for k, v in user.items():
+        if k.startswith("_"):
+            continue
+        if k not in DEFAULTS:
+            problems.append(f"unknown setting '{k}'")
+            continue
+        d = DEFAULTS[k]
+        if isinstance(d, list):
+            ok = isinstance(v, list) and all(isinstance(x, str) for x in v)
+        elif isinstance(d, dict):
+            ok = isinstance(v, dict) and all(isinstance(x, str) for x in v.values())
+        else:
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+        if ok:
+            cfg[k] = v
+        else:
+            problems.append(f"'{k}' has the wrong type, using {json.dumps(d)}")
+    return cfg, problems
+
+
+CFG, CFG_PROBLEMS = load_config()
+EDITORS = CFG["editors"]
+PROTECTED |= set(CFG["extra_protected"])
+PROTECTED_APPS |= set(CFG["extra_protected_apps"])
+DB_KEEP |= set(CFG["keep_running"])
+AGENTS.update({k.lower(): v for k, v in CFG["agents"].items()})
 
 
 def run(cmd, timeout=20):
@@ -70,7 +142,8 @@ def name(i):
 
 def app_of(comm):
     m = re.search(r'/([^/]+)\.app/', comm)
-    return m.group(1) if m else None
+    # Python.app is the interpreter's bundle, not a GUI app: python servers are dev servers
+    return m.group(1) if m and m.group(1) != "Python" else None
 
 
 def clean(s):
@@ -93,6 +166,48 @@ def etime_secs(s):
         return d * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
     except Exception:
         return 0
+
+
+def cpu_secs(s):
+    """ps TIME ("12:34.56", "1:02:03.45", "2-01:02:03") in seconds."""
+    try:
+        d = 0
+        if "-" in s:
+            d, s = s.split("-", 1)
+        t = 0.0
+        for part in s.split(":"):
+            t = t * 60 + float(part)
+        return int(d) * 86400 + t
+    except ValueError:
+        return 0.0
+
+
+_proj_cache = {}
+
+
+def project_of(path):
+    """(name, root) of the project a folder belongs to: nearest folder with a
+    project marker, named by package.json's "name" when there is one."""
+    if not path or not path.startswith(HOME + "/"):
+        return None
+    if path not in _proj_cache:
+        res, d = (os.path.basename(path), path), path
+        while d.startswith(HOME + "/"):
+            hit = next((m for m in MARKERS if os.path.exists(os.path.join(d, m))), None)
+            if hit:
+                nm = os.path.basename(d)
+                if hit == "package.json":
+                    try:
+                        with open(os.path.join(d, hit)) as f:
+                            pn = json.load(f).get("name")
+                        nm = pn if isinstance(pn, str) and pn else nm
+                    except Exception:
+                        pass
+                res = (nm, d)
+                break
+            d = os.path.dirname(d)
+        _proj_cache[path] = res
+    return _proj_cache[path]
 
 
 def fmt_dur(sec):
@@ -147,12 +262,18 @@ def save_state(s):
 
 
 # ---------------- process table (all processes) ----------------
-procs = {}
-for line in run(["ps", "-axo", "pid=,ppid=,uid=,rss=,etime=,comm="]).splitlines():
-    p = line.split(None, 5)
-    if len(p) == 6 and p[0].isdigit():
-        procs[int(p[0])] = dict(ppid=int(p[1]), uid=int(p[2]), rss=int(p[3]),
-                                et=p[4], comm=p[5])
+def ps_table():
+    out = {}
+    for line in run(["ps", "-axo", "pid=,ppid=,uid=,rss=,etime=,time=,comm="]).splitlines():
+        p = line.split(None, 6)
+        if len(p) == 7 and p[0].isdigit():
+            out[int(p[0])] = dict(ppid=int(p[1]), uid=int(p[2]), rss=int(p[3]),
+                                  et=p[4], cpu_s=cpu_secs(p[5]), comm=p[6])
+    return out
+
+
+T0 = time.time()
+procs = ps_table()
 
 
 def chain(pid):
@@ -161,6 +282,26 @@ def chain(pid):
         seen.append(p)
         p = procs[p]["ppid"]
     return seen
+
+
+def ps_args(pids):
+    """pid -> full command line, for the given pids."""
+    out = {}
+    for line in run(["ps", "-o", "pid=,args=", "-p", ",".join(map(str, sorted(pids))) or "0"]).splitlines():
+        p = line.split(None, 1)
+        if len(p) == 2 and p[0].isdigit():
+            out[int(p[0])] = p[1]
+    return out
+
+
+def agent_name(pid, args):
+    """Label if this process is itself an AI agent CLI (native, or run by node/python...)."""
+    nm = name(procs[pid]).lower()
+    if nm.startswith(INTERPRETERS):
+        toks = [t for t in args.get(pid, "").split()[1:] if not t.startswith("-")]
+        if toks:
+            nm = os.path.splitext(os.path.basename(toks[0]))[0].lower()
+    return AGENTS.get(nm)
 
 
 mine_chain = set(chain(os.getpid()))
@@ -194,12 +335,14 @@ def can_quit(g):
             and g not in mine_apps)
 
 
-def dev_pids(ports):
-    """Your own non-GUI processes listening on a port (node, java, python...)."""
+def dev_pids(ports, args):
+    """Your own non-GUI processes listening on a port (node, java, python...).
+    AI agents (claude, codex...) open ports too but are never dev servers."""
     out = []
     for pid in ports:
         i = procs.get(pid)
-        if not i or not safe(pid) or app_of(i["comm"]) or name(i) in DB_KEEP:
+        if (not i or not safe(pid) or app_of(i["comm"]) or name(i) in DB_KEEP
+                or agent_name(pid, args)):
             continue
         out.append(pid)
     return sorted(out)
@@ -222,6 +365,8 @@ def notify(msg):
 
 # ---------------- click handlers ----------------
 if len(sys.argv) >= 3 and sys.argv[1] == "kill":
+    if not sys.argv[2].isdigit():
+        sys.exit(0)
     pid = int(sys.argv[2])
     force = len(sys.argv) > 3 and sys.argv[3] == "force"
     why = blocked_reason(pid)
@@ -269,7 +414,7 @@ if len(sys.argv) >= 3 and sys.argv[1] in ("open", "editor"):
 
 if len(sys.argv) >= 2 and sys.argv[1] == "devall":
     pl = parse_ports(run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]))
-    pids = [p for p in dev_pids(pl) if blocked_reason(p) is None]
+    pids = [p for p in dev_pids(pl, ps_args(p for p in pl if p in procs)) if blocked_reason(p) is None]
     if not pids:
         dlg("No dev servers found.")
         sys.exit(0)
@@ -305,6 +450,17 @@ if len(sys.argv) >= 3 and sys.argv[1] == "alerts":
     save_state(st_)
     sys.exit(0)
 
+if len(sys.argv) >= 3 and sys.argv[1] == "settings":
+    if not os.path.exists(CONFIG):
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, "w") as f:
+            json.dump(dict(_help="PortWarden settings. Delete a line to use its default. "
+                                 "extra_protected* and keep_running only add to the built-in lists. "
+                                 "agents maps a command name to a label, e.g. {\"myagent\": \"My Agent\"}.",
+                           **DEFAULTS), f, indent=2)
+    subprocess.run(["open", "-t", CONFIG])
+    sys.exit(0)
+
 
 # ---------------- menu rendering ----------------
 def bar(p, w=12):
@@ -328,7 +484,6 @@ def level_color(sev):
 
 def main():
     cmds = {
-        "top": ["top", "-l", "2", "-s", "1", "-n", "40", "-o", "cpu", "-stats", "pid,cpu"],
         "lsof": ["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"],
         "mp": ["memory_pressure"],
         "lvl": ["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
@@ -352,23 +507,29 @@ def main():
     now = time.time()
     alerts_on = state.get("alerts_on", True)
 
-    # ---- CPU
-    cpu, n, idle = {}, 0, None
-    for line in out["top"].splitlines():
-        m = re.match(r'CPU usage:\s*([\d.]+)% user,\s*([\d.]+)% sys,\s*([\d.]+)% idle', line)
-        if m:
-            idle = float(m.group(3))
-        if line.startswith("PID"):
-            n += 1
-            continue
-        p = line.split()
-        if n == 2 and len(p) == 2 and p[0].isdigit():
-            try:
-                cpu[int(p[0])] = float(p[1])
-            except ValueError:
-                pass
-    cpu_total = 100 - idle if idle is not None else sum(cpu.values()) / (os.cpu_count() or 1)
+    # ---- CPU: each process's CPU time since the previous refresh, from ps.
+    # (`top -l 2` did this with a 1 s sample but cost ~1 s of CPU every refresh.)
+    prev = state.get("cpu_prev") if isinstance(state.get("cpu_prev"), dict) else {}
+    t_prev, before = prev.get("t", 0), prev.get("p", {})
+    tab, t_now = procs, T0
+    if not isinstance(before, dict) or not 1 <= t_now - t_prev <= 300:
+        # first run, or a long gap (sleep, SwiftBar paused): take our own 1 s sample
+        before = {str(p): i["cpu_s"] for p, i in procs.items()}
+        t_prev = T0
+        time.sleep(1)
+        tab, t_now = ps_table(), time.time()
+    dt = t_now - t_prev
+    cpu = {}
+    for pid, i in tab.items():
+        b = before.get(str(pid))
+        if isinstance(b, (int, float)) and i["cpu_s"] >= b:
+            used = i["cpu_s"] - b
+        else:  # new since the last sample (or a reused PID): count it only if it started in the window
+            used = i["cpu_s"] if etime_secs(i["et"]) <= dt + 2 else 0.0
+        cpu[pid] = used / dt * 100
+    state["cpu_prev"] = {"t": t_now, "p": {str(p): round(i["cpu_s"], 2) for p, i in tab.items()}}
     cores = os.cpu_count() or 1
+    cpu_total = min(100.0, sum(cpu.values()) / cores)
     load1 = os.getloadavg()[0]
 
     # ---- ports
@@ -441,7 +602,7 @@ def main():
     # ---- diagnosis
     def cpu_ranked():
         return [p for p in sorted(cpu, key=lambda x: -cpu[x])
-                if p in procs and name(procs[p]) not in IGNORE]
+                if p in procs and name(procs[p]) not in IGNORE and p not in mine_chain]
 
     diag = []
     ranked = cpu_ranked()
@@ -455,7 +616,7 @@ def main():
             diag.append((sev_cpu, f"CPU is busy ({cpu_total:.0f}%). Biggest: {nm} (system, {hint})"))
     groups = defaultdict(lambda: [0, 0])
     for pid, i in procs.items():
-        if i["uid"] != ME or name(i) in IGNORE:
+        if i["uid"] != ME or name(i) in IGNORE or pid in mine_chain:
             continue
         gname = app_of(i["comm"]) or name(i)
         groups[gname][0] += i["rss"]
@@ -485,17 +646,17 @@ def main():
             al[key] = now
             notify(msg)
 
-    if cpu_total >= 85:
+    if cpu_total >= CFG["alert_cpu_percent"]:
         since = state.get("cpu_high_since") or now
         state["cpu_high_since"] = since
-        if alerts_on and now - since >= 120 and ranked:
+        if alerts_on and now - since >= CFG["alert_cpu_minutes"] * 60 and ranked:
             fire("cpu", f"CPU at {cpu_total:.0f}% for {int((now - since) / 60)}+ min. Biggest: {name(procs[ranked[0]])}")
     else:
         state["cpu_high_since"] = None
     if alerts_on:
-        if batt and batt["on_batt"] and batt["pct"] < 15:
+        if batt and batt["on_batt"] and batt["pct"] < CFG["alert_battery_percent"]:
             fire("batt", f"Battery at {batt['pct']}% and unplugged")
-        if disk_pct >= 92:
+        if disk_pct >= CFG["alert_disk_percent"]:
             fire("disk", f"Disk is {disk_pct:.0f}% full, only {disk_free_gb:.0f}G free", 21600)
         if lvl == 2:
             fire("mem", "Memory pressure is critical" + (f". Biggest: {top_groups[0][0]}" if top_groups else ""))
@@ -510,20 +671,19 @@ def main():
         c = cpu.get(pid, 0.0)
         gb = i["rss"] / 1048576
         secs = etime_secs(i["et"])
-        if c >= 50:
+        if c >= CFG["suggest_cpu_percent"]:
             extra = f" and {gb:.1f} GB RAM" if gb >= 1 else ""
             sugg.append((1000 + c, pid, f"{c:.0f}% CPU",
                          f"Using {c:.0f}% CPU (about {c/100:.1f} cores){extra}."))
-        elif gb >= 1.5:
+        elif gb >= CFG["suggest_ram_gb"]:
             sugg.append((500 + gb * 100, pid, f"{gb:.1f}G RAM", f"Holding {gb:.1f} GB of RAM."))
-        elif pid in ports and c < 1 and i["rss"] >= 300 * 1024 and secs >= 6 * 3600:
+        elif (pid in ports and c < 1 and i["rss"] >= CFG["idle_server_mb"] * 1024
+              and secs >= CFG["idle_server_hours"] * 3600):
             pt = ",".join(sorted(ports[pid], key=pnum))
             sugg.append((100 + i["rss"] / 1024, pid, f"idle :{pt} · {fmt_dur(secs)}",
                          f"Idle server on :{pt}, up {fmt_dur(secs)}, holding {fmt_mem(i['rss'])}."))
     sugg.sort(reverse=True)
     sugg = sugg[:6]
-    free_mem_kb = sum(procs[s[1]]["rss"] for s in sugg)
-    free_cores = sum(cpu.get(s[1], 0) for s in sugg) / 100
 
     # ---- details for displayed pids
     port_pids = [p for p in ports if p in procs and safe(p)]
@@ -535,11 +695,9 @@ def main():
             cur = int(line[1:])
         elif line[:1] == "n" and cur:
             cwd[cur] = line[1:]
-    args = {}
-    for line in run(["ps", "-o", "pid=,args=", "-p", plist]).splitlines():
-        p = line.split(None, 1)
-        if len(p) == 2 and p[0].isdigit():
-            args[int(p[0])] = p[1]
+    # command lines of the shown processes and their ancestors (for agent detection)
+    ancestors = {a for p in show for a in chain(p)[1:]}
+    args = ps_args(set(show) | ancestors)
 
     def label(pid):
         i = procs[pid]
@@ -548,10 +706,59 @@ def main():
             toks = [os.path.basename(t) if t.startswith("/") else t
                     for t in args.get(pid, "").split()[1:] if not t.startswith("--")]
             return ("node " + " ".join(toks)).strip()
+        if nm.lower().startswith("python"):
+            toks = [os.path.basename(t) if t.startswith("/") else t
+                    for t in args.get(pid, "").split()[1:] if not t.startswith("-")]
+            return ("python " + " ".join(toks)).strip()
         return nm
 
+    # ---- project names (from the working folder)
+    proj = {p: project_of(cwd.get(p)) for p in show}
+
+    def title(pid):
+        pr = proj.get(pid)
+        return f"{pr[0]} · {label(pid)}" if pr else label(pid)
+
+    # ---- AI agents: which agent started each shown process. Remembered in the
+    # state file, so a server still running after its agent exited is "left over".
+    def agent_of(pid):
+        return next((ag for a in chain(pid)[1:] if (ag := agent_name(a, args))), None)
+
+    seen = state.get("agents") if isinstance(state.get("agents"), dict) else {}
+    agent = {}  # pid -> (agent label, agent has exited)
+    for pid in show:
+        start = int(T0 - etime_secs(procs[pid]["et"]))
+        live, old = agent_of(pid), seen.get(str(pid))
+        if live:
+            agent[pid] = (live, False)
+            seen[str(pid)] = [start, live]
+        elif isinstance(old, list) and len(old) == 2 and isinstance(old[0], int) and abs(old[0] - start) <= 5:
+            agent[pid] = (str(old[1]), True)
+        elif old is not None:
+            del seen[str(pid)]  # PID was reused by another process
+    state["agents"] = {k: v for k, v in seen.items() if k.isdigit() and int(k) in procs}
+
+    # servers left behind by an agent session that has ended
+    in_sugg = {s[1] for s in sugg}
+    for pid in port_pids:
+        ag = agent.get(pid)
+        secs = etime_secs(procs[pid]["et"])
+        if (ag and ag[1] and pid not in in_sugg and cpu.get(pid, 0) < 1
+                and secs >= CFG["leftover_minutes"] * 60):
+            pt = ",".join(sorted(ports[pid], key=pnum))
+            sugg.append((300 + procs[pid]["rss"] / 1048576, pid, f"left by {ag[0]}",
+                         f"Left over from a {ag[0]} session that has ended. Idle on :{pt}, up {fmt_dur(secs)}."))
+    sugg.sort(reverse=True)
+    sugg = sugg[:6]
+    free_mem_kb = sum(procs[s[1]]["rss"] for s in sugg)
+    free_cores = sum(cpu.get(s[1], 0) for s in sugg) / 100
+
+    def tag(pid):
+        ag = agent.get(pid)
+        return f"  🤖 {clean(ag[0])}{' (ended)' if ag[1] else ''}" if ag else ""
+
     # ---- dev servers: duplicates + orphans
-    dev = dev_pids(ports)
+    dev = dev_pids(ports, args)
     dev_set = set(dev)
     dup = defaultdict(list)
     for pid in dev:
@@ -568,6 +775,12 @@ def main():
         st = "font=Menlo size=11"
         if why:
             print(f"--💡 {clean(why)} | size=12")
+        pr, ag = proj.get(pid), agent.get(pid)
+        if pr:
+            print(f"--📦 Project: {clean(pr[0])} ({clean(pr[1])}) | size=12")
+        if ag:
+            ended = ", that session has ended" if ag[1] else ""
+            print(f"--🤖 Started by {clean(ag[0])}{ended} | size=12")
         if pid in dev_set:
             for pt in sorted(ports[pid], key=pnum)[:4]:
                 print(f"--🌐 Open localhost:{pt} | href=http://localhost:{pt}")
@@ -604,6 +817,8 @@ def main():
     tcolor = ["", f" | color={ORANGE}", f" | color={RED}"][worst]
     print(f"⚡ {cpu_total:.0f}% · {len(port_pids)}{tcolor}")
     print("---")
+    for prob in CFG_PROBLEMS:
+        print(f"🟠 Settings file: {clean(prob)} | size=12 bash={SELF} param1=settings param2=open terminal=false")
 
     # --- system gauges
     print("SYSTEM | size=11 color=gray")
@@ -648,7 +863,7 @@ def main():
         for sc, pid, short, why in sugg:
             c = cpu.get(pid, 0)
             d = "🔴" if c >= 80 else "🟠" if c >= 30 or sc >= 500 else "⚪"
-            print(f"{d} {clean(label(pid)):<26.26} {short} | font=Menlo size=12")
+            print(f"{d} {clean(title(pid)):<30.30} {short} | font=Menlo size=12")
             submenu(pid, why)
 
     # --- housekeeping: duplicates + orphans
@@ -664,12 +879,12 @@ def main():
             extra = f" · {', '.join(vers)}" if vers else ""
             print(f"🔁 {len(pids)}× {clean(key)} running{extra} | size=12")
             for p in pids:
-                print(kill_line(p, f"Kill {label(p)} {fmt_ports(ports[p])} (pid {p})"))
+                print(kill_line(p, f"Kill {title(p)} {fmt_ports(ports[p])} (pid {p})"))
         if orphans:
             print(f"👻 {len(orphans)} possible orphan{'s' if len(orphans) != 1 else ''}, parent is launchd | size=12")
             print("--Usually means the terminal that started it was closed. Could also be a background service. | size=11 color=gray")
             for p in orphans:
-                print(kill_line(p, f"Kill {label(p)} {fmt_ports(ports[p])} (pid {p})"))
+                print(kill_line(p, f"Kill {title(p)} {fmt_ports(ports[p])} (pid {p})"))
 
     # --- ports
     print("---")
@@ -677,7 +892,7 @@ def main():
     for pid in sorted(port_pids, key=lambda p: (-cpu.get(p, 0), -procs[p]["rss"])):
         c = cpu.get(pid, 0.0)
         d = "🔴" if c >= 80 else "🟠" if c >= 30 else "🟢"
-        print(f"{d} {clean(label(pid)):<26.26} {fmt_ports(ports[pid]):<14.14} {c:>4.0f}%  {fmt_mem(procs[pid]['rss']):>6} | font=Menlo size=12")
+        print(f"{d} {clean(title(pid)):<30.30} {fmt_ports(ports[pid]):<14.14} {c:>4.0f}%  {fmt_mem(procs[pid]['rss']):>6}{tag(pid)} | font=Menlo size=12")
         submenu(pid)
     if len(dev) >= 2:
         print(f"🧹 Stop all dev servers ({len(dev)})… | size=12 bash={SELF} param1=devall terminal=false refresh=true")
@@ -738,7 +953,11 @@ def main():
 
     print("---")
     print(f"🔔 Alerts: {'on' if alerts_on else 'off'} · click to turn {'off' if alerts_on else 'on'} | bash={SELF} param1=alerts param2=toggle terminal=false refresh=true")
+    print(f"⚙️ Settings… | bash={SELF} param1=settings param2=open terminal=false")
     print("Refresh | refresh=true")
+    used = sum(r.ru_utime + r.ru_stime for r in
+               (resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)))
+    print(f"PortWarden used {used:.2f}s CPU this refresh | size=11 color=gray")
 
     save_state(state)
 
