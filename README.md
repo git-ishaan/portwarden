@@ -17,7 +17,7 @@ A macOS menu bar watcher for processes, ports and system load: see what's runnin
 - **Menu bar title** `⚡ 10% · 13`: CPU and listening-port count. Turns orange or red only when something is wrong.
 - **System gauges**: CPU (cores, load), memory (pressure), swap, disk, battery, heat throttling, plus CPU/memory sparklines.
 - **What's slowing you down**: a plain-language diagnosis ranked by severity, naming the culprit. Knows common macOS system tasks (Spotlight, Time Machine, ...).
-- **Suggested to kill**: your own processes using 50%+ CPU, 1.5 GB+ RAM, idle dev servers (on a port, idle, up 6h+, 300 MB+), or servers left over from an AI agent session that has ended, with how much RAM/CPU you'd free. All limits can be changed in Settings.
+- **Suggested to kill**: your own processes using 50%+ CPU, 1.5 GB+ RAM, idle dev servers (on a port, idle, up 6h+, 300 MB+), servers left over from an AI agent session that has ended, or servers whose folder you moved to the Trash, with how much RAM/CPU you'd free. All limits can be changed in Settings.
 - **Housekeeping**: duplicate dev servers and possible orphans (parent is `launchd`).
 - **Ports**: one row per process with its project name (from `package.json`, or the folder with `pyproject.toml`, `Cargo.toml`, `go.mod`, `.git`...), ports, CPU and memory. Submenu: open `localhost:PORT`, open the folder in Finder or your editor, command line, parent, uptime, Kill / Force kill.
 - **AI agents**: servers started by Claude Code, Codex, Gemini CLI, Aider, opencode, Cursor Agent, Amp, Copilot CLI, Qwen Code or Goose are tagged `🤖 Claude Code`. The tag stays after the agent exits, marked `(ended)`, so you can spot what a finished session left running. Add your own agents in Settings.

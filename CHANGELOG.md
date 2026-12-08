@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format is based on 
 - AI agent tags: servers started by Claude Code, Codex, Gemini CLI and others are tagged, and servers left over after the agent exits are suggested.
 - Settings file `~/.config/portwarden/config.json` (⚙️ Settings… in the menu) for limits, editors, extra protected names and extra agents.
 - The menu shows PortWarden's own CPU cost per refresh.
+- Servers running from a folder you moved to the Trash are suggested to kill.
 - `scripts/install.sh`, `scripts/uninstall.sh` and an end-to-end test (`tests/e2e.py`).
 
 ### Changed
@@ -20,6 +21,8 @@ All notable changes to this project are documented here. The format is based on 
 ### Fixed
 - Python servers (`python3 -m http.server`...) now appear under Ports.
 - "Stop all dev servers" and the duplicates check no longer include AI agents such as Claude Code, which open ports of their own.
+- The trend span no longer counts samples from before a long gap (it could show "last 65656m").
+- The installer's `.bak` copy is no longer executable, so SwiftBar does not run it as a second plugin.
 
 [Unreleased]: https://github.com/git-ishaan/portwarden/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/git-ishaan/portwarden/releases/tag/v0.1.0
