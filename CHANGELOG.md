@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format is based on 
 - CPU is measured from `ps` CPU time between refreshes instead of `top -l 2`: about 0.2 s of CPU per refresh instead of about 1.3 s, and the menu no longer waits 2 seconds.
 
 ### Fixed
-- Python servers (`python3 -m http.server`...) now appear under Ports.
+- Python servers (`python3 -m http.server`...) now appear under Ports and count as dev servers, also when Python comes from Xcode.
 - "Stop all dev servers" and the duplicates check no longer include AI agents such as Claude Code, which open ports of their own.
 - The trend span no longer counts samples from before a long gap (it could show "last 65656m").
 - The installer's `.bak` copy is no longer executable, so SwiftBar does not run it as a second plugin.

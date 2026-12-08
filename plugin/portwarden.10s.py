@@ -141,9 +141,12 @@ def name(i):
 
 
 def app_of(comm):
+    # Python.app is the interpreter's bundle, not a GUI app: python servers are dev
+    # servers, also when that Python lives inside Xcode.app or another bundle
+    if "/Python.app/" in comm:
+        return None
     m = re.search(r'/([^/]+)\.app/', comm)
-    # Python.app is the interpreter's bundle, not a GUI app: python servers are dev servers
-    return m.group(1) if m and m.group(1) != "Python" else None
+    return m.group(1) if m else None
 
 
 def clean(s):

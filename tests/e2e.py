@@ -127,7 +127,8 @@ def plugin_tests(home):
     check(not any("🤖" in l for l in api_rows), "plain server is not tagged", api_rows)
     check(bool(rows(out1, f":{p_agent} ")) and f"Open localhost:{p_agent}" not in out1
           and f"Open localhost:{p_web}" in out1,
-          "agent's own port is listed but not treated as a dev server (Stop all skips it)")
+          "agent's own port is listed but not treated as a dev server (Stop all skips it)",
+          [rows(out1, f":{p_agent} "), f"Open localhost:{p_agent}" in out1, f"Open localhost:{p_web}" in out1])
     check("📦 Project: demo-web (~/code/web)" in out1, "submenu shows the project root")
     c = cpu_of(out1, "python while True")
     check(c is not None and 50 <= c <= 130, "busy loop suggested at about 100% CPU (self-sample)", c)
