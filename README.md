@@ -2,7 +2,7 @@
 
 A macOS menu bar watcher for processes, ports and system load: see what's running, why your Mac is slow, and stop the right thing safely.
 
-![PortWarden menu](docs/screenshot.png)
+<!-- Screenshot coming soon: ![PortWarden menu](docs/screenshot.png) -->
 
 ## About this project
 

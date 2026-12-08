@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-08
 
 ### Added
 - Initial public release: SwiftBar plugin with system gauges, trend sparklines, slowdown diagnosis, kill suggestions, housekeeping, ports, Docker, battery drain suspects, memory by app and alerts.
