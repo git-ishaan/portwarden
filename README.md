@@ -7,6 +7,10 @@
 
 **See what's running on your Mac, why it's slow, and safely stop the dev servers you (and your AI agents) left behind.** A menu bar watcher for ports, processes and system load: one Python file on [SwiftBar](https://github.com/swiftbar/SwiftBar), no dependencies, no network, no sudo.
 
+<p align="center"><img src="docs/menu.png" width="560" alt="PortWarden menu: system gauges, a slowdown diagnosis, suggested kills and ports tagged by the AI agent that started them"></p>
+
+<details><summary>The same menu as text</summary>
+
 ```text
 ⚡ 17% · 10
 
@@ -27,6 +31,7 @@ SUGGESTED TO KILL · frees ≈ 126M RAM · 1.0 cores
 ⚪ docs · node server.js          left by Codex
 
 PORTS (10)
+🟢 old-landing · node server.js   :5173             0%     43M
 🟢 storefront · node server.js    :3001             0%     43M  🤖 Claude Code
      📦 Project: storefront (~/code/storefront)
      🤖 Started by Claude Code
@@ -36,14 +41,14 @@ PORTS (10)
      ❌ Kill…
      💀 Force kill…
 🟢 docs · node server.js          :4321             0%     42M  🤖 Codex (ended)
-🟢 old-landing · node server.js   :5173             0%     43M
 🟢 billing-api · node index.js    :8000             0%     42M
 🧹 Stop all dev servers (6)…
 ```
 
-<sub>Real output from a demo: a stand-in Claude Code agent started `storefront`, a Codex session started `docs` and then ended (with `leftover_minutes` set to 0 so it shows at once), and `old-landing`'s folder is in the Trash. Trimmed: the author's own Claude sessions, two other servers, the trend and the battery and memory sections are left out, and one row's submenu is shown inline.</sub>
+</details>
 
-<!-- Screenshot: add docs/screenshot.png and put ![PortWarden menu](docs/screenshot.png) here -->
+<sub>The image is rendered from PortWarden's real output (its own colors and fonts), not a screenshot. The output comes from a demo: a stand-in Claude Code agent started `storefront`, a Codex session started `docs` and then ended (with `leftover_minutes` set to 0 so it shows at once), and `old-landing`'s folder is in the Trash. Trimmed: the author's own Claude sessions, two other servers, the trend and the battery and memory sections are left out, and one row's submenu is shown inline.</sub>
+
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/git-ishaan/portwarden/main/scripts/install.sh | bash
