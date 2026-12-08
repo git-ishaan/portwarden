@@ -22,3 +22,5 @@ jobs:
           printf '%s\n' "$out"
           head -n 1 <<<"$out" | grep -q '^⚡'
           ! grep -q '⚠️' <<<"$out"
+      - name: End-to-end test
+        run: python3 tests/e2e.py
