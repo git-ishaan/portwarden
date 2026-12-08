@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format is based on 
 - Settings file `~/.config/portwarden/config.json` (⚙️ Settings… in the menu) for limits, editors, extra protected names and extra agents.
 - The menu shows PortWarden's own CPU cost per refresh.
 - Servers running from a folder you moved to the Trash are suggested to kill.
-- `scripts/install.sh`, `scripts/uninstall.sh` and an end-to-end test (`tests/e2e.py`).
+- `scripts/install.sh`, `scripts/uninstall.sh` and an end-to-end test (`tests/e2e.py`). The installer checks the plugin runs, prints its first line, and makes SwiftBar start at login (`--no-login` to skip).
 
 ### Changed
 - CPU is measured from `ps` CPU time between refreshes instead of `top -l 2`: about 0.2 s of CPU per refresh instead of about 1.3 s, and the menu no longer waits 2 seconds.

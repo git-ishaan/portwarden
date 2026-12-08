@@ -59,9 +59,9 @@ Homebrew must be writable by your user; otherwise use method B.
 2. Copy `plugin/portwarden.10s.py` into your SwiftBar plugin folder.
 3. `chmod +x` it, then refresh SwiftBar from its menu.
 
-Installer flags: `--plugin-dir PATH`, `--no-launch`, `--version TAG`, `--help`. It never uses `sudo`, keeps a `.bak` of an existing plugin, and is safe to re-run. If SwiftBar is missing it uses Homebrew (when writable) or downloads it from GitHub into `~/Applications`, leaving Gatekeeper's quarantine in place.
+Installer flags: `--plugin-dir PATH`, `--no-launch`, `--no-login`, `--version TAG`, `--help`. It never uses `sudo`, keeps a `.bak` of an existing plugin, and is safe to re-run. It runs the plugin once and prints its first line (`PortWarden works: ⚡ 12% · 6`), so you know it works even if the menu bar icon is hidden. It also makes SwiftBar start at login with a small LaunchAgent in `~/Library/LaunchAgents` (skip with `--no-login`); macOS may show a one-time "Login item added" notice. If SwiftBar is missing it uses Homebrew (when writable) or downloads it from GitHub into `~/Applications`, leaving Gatekeeper's quarantine in place.
 
-**First run:** within about 10 seconds a `⚡ N · M` item appears in the menu bar. Click it to explore. Hover any row for details and kill/quit actions.
+**First run:** macOS asks once whether to open SwiftBar, because it was downloaded from the internet: click Open. Within about 10 seconds a `⚡ N · M` item appears in the menu bar. Click it to explore. Hover any row for details and kill/quit actions.
 
 ## Safety
 
@@ -109,7 +109,8 @@ Click **⚙️ Settings…** at the bottom of the menu. It creates `~/.config/po
 
 ## Troubleshooting
 
-- **Icon not showing**: the menu bar may be full or hidden behind the notch. Quit another menu bar app.
+- **Icon not showing**: the menu bar may be full or hidden behind the notch. Hold ⌘ and drag other icons away, or quit another menu bar app.
+- **Gone after a restart**: SwiftBar didn't start at login. Re-run the installer without `--no-login`, or turn on "Launch at Login" in SwiftBar's preferences.
 - **`python3` missing**: run `xcode-select --install`, then re-run the installer.
 - **`/opt/homebrew is not writable`**: use the ZIP method (B); the installer will download SwiftBar directly.
 - **"SwiftBar can't be opened"**: right-click SwiftBar in Applications, choose Open.
@@ -123,7 +124,7 @@ Click **⚙️ Settings…** at the bottom of the menu. It creates `~/.config/po
 ```bash
 curl -fsSL https://raw.githubusercontent.com/git-ishaan/portwarden/main/scripts/uninstall.sh | bash
 ```
-or `bash scripts/uninstall.sh` from a checkout. It removes the plugin (and `.bak`), asks before removing `~/.cache/portwarden/` and your settings in `~/.config/portwarden/`, and leaves SwiftBar installed (`brew uninstall --cask swiftbar` or drag it to the Trash).
+or `bash scripts/uninstall.sh` from a checkout. It removes the plugin (and `.bak`) and the start-at-login agent, asks before removing `~/.cache/portwarden/` and your settings in `~/.config/portwarden/`, and leaves SwiftBar installed (`brew uninstall --cask swiftbar` or drag it to the Trash).
 
 ## Contributing, license, credits
 
