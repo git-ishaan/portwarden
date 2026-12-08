@@ -111,7 +111,8 @@ plugin_dir() {
 copy_plugin() {
   local dest="$DIR/$PLUGIN"
   if [[ -f "$dest" ]]; then
-    cp "$dest" "$dest.bak"
+    # not executable, so SwiftBar does not run the backup as a second plugin
+    cp "$dest" "$dest.bak" && chmod -x "$dest.bak"
     say "Backed up existing plugin to $PLUGIN.bak"
   fi
   if ! { cp "$SRC" "$dest.tmp" && chmod +x "$dest.tmp" && mv "$dest.tmp" "$dest"; }; then
